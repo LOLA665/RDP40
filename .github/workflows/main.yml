@@ -1,0 +1,46 @@
+name: Windows 11 RDP Setup with Tailscale VPN
+
+on:
+  workflow_dispatch:
+
+jobs:
+  setup-rdp:
+    runs-on: [self-hosted, windows]
+    timeout-minutes: 720  # 12 hours max
+    
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v3
+
+      - name: Install Tailscale and Authenticate VPN
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+
+      - name: Enable Remote Desktop
+        shell: powershell
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Value 0
+          Enable-NetFirewallRule -DisplayGroup 'Remote Desktop'
+
+      - name: Generate random RDP password
+        id: gen_pass
+        shell: powershell
+        run: |
+          $chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+          $pass = -join ((1..16) | ForEach-Object { $chars[(Get-Random -Maximum $chars.Length)] })
+          echo "rdp_password=$pass" >> $env:GITHUB_OUTPUT
+          $securePass = ConvertTo-SecureString $pass -AsPlainText -Force
+          Set-LocalUser -Name "YourUserName" -Password $securePass
+
+      - name: Show connection information
+        shell: powershell
+        run: |
+          $tailscaleIp = tailscale ip -4
+          Write-Host ("Connect to RDP via Tailscale IP: {0}" -f $tailscaleIp)
+          Write-Host ("RDP password: {0}" -f "${{ steps.gen_pass.outputs.rdp_password }}")
+
+      - name: Keep RDP session alive
+        shell: powershell
+        run: Start-Sleep -Seconds 43200  # Sleep 12 hours
+        
